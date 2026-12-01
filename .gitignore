@@ -1,0 +1,76 @@
+# ============================================================================
+# Operating System Files
+# ============================================================================
+
+# macOS system files
+.DS_Store
+
+# ============================================================================
+# Gradle Build System
+# ============================================================================
+
+# Gradle project-specific cache directory
+.gradle
+
+# Gradle build output directory
+build/
+
+# ============================================================================
+# Python
+# ============================================================================
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Python virtual environment
+venv/
+.venv/
+.cache/
+
+# ============================================================================
+# Project-Specific
+# ============================================================================
+
+# Test notebook (excluded from version control)
+test-notebooks/
+
+# Figure directory
+notebooks/fig/
+
+# Simulation results output directory
+out/
+
+# Data directory
+data/
+
+# ============================================================================
+# IDE and Editor
+# ============================================================================
+
+# Visual Studio Code settings
+.vscode/
+
+# Eclipse Java style configuration
+eclipse-java-google-style.xml
+
+# ============================================================================
+# Environment Variables
+# ============================================================================
+
+# Environment variable files (may contain sensitive information)
+.env
+
+# NumPy compressed output
+*.npz
+
+# C-language
+*.o
+*.out
+a.out
+*.exe
+*.dSYM/
+build/

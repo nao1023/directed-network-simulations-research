@@ -1,0 +1,3 @@
+# SIRQ の CSV 読み込みと作図に使用する。
+pandas>=2.0
+matplotlib>=3.7

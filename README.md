@@ -1,0 +1,625 @@
+# directed-network-simulations
+
+研究の経緯・モデル定義・実験結果の所在・再開時の前提は、[研究引き継ぎ記録](docs/RESEARCH_CONTEXT.md)を参照してください。
+
+## Takaguchi observer-node model
+
+2026-10-29のER・configuration SF、平均次数4/8、初期100人、自己発症を含む3介入モデルと6通りの率比の比較は、[総合比較実験](docs/observer-model/COMPREHENSIVE_COMPARISON_20261029.md)を参照してください。
+
+N=100,000のER・BA、Φ=0.1/0.3/0.5、observerの3分類と立ち上がりをまとめる実験は、[事前精査付き比較実験](docs/observer-model/AUDITED_ER_BA_STUDY.md)を参照してください。
+
+P状態も隔離し、observer自身の即時防御を含めた従来のSIR/SPIR比較は、[比較実験条件](docs/observer-model/REACTIVE_SIR_SPIR_README.md)を参照してください。
+
+ER・BA・高クラスタリングregular networkを比較する研究用observer model実装は、[専用README](docs/observer-model/README.md)を参照してください。
+
+```bash
+bash scripts/run-observer-small.sh
+```
+
+無症状感染状態Pを追加した100万node SIR/SPIR実験は、[SPIR専用README](docs/observer-model/SPIR_README.md)を参照してください。
+
+有向ネットワーク上での SAR（Susceptible-Adopted-Recovered）モデルによる情報拡散・感染症伝播シミュレーションを行う Java プロジェクトです。
+
+## 概要
+
+本プロジェクトは、有向辺と無向辺が混在するネットワーク上で、閾値付き SAR モデルのイベント駆動シミュレーションを高速に実行します。複数のネットワークトポロジモデル（Configuration Model、Barabási-Albert モデル、Erdős-Rényi モデル、実ネットワーク等）をサポートし、ForkJoinPool による並列バッチ処理で大規模なパラメータスキャンを効率的に行えます。
+
+C 言語による EBCM（Edge-Based Compartmental Model）数値計算と、Python/Jupyter による EBCM 解析も含みます。
+
+## 必要環境
+
+### Java シミュレーション
+
+- **Java 21** 以上
+- **Gradle 9.x**（Gradle Wrapper 同梱のため別途インストール不要）
+
+### C EBCM
+
+- **Clang**（C11 対応）
+- **OpenMP**（`same-in-out.c` の並列実行に使用）
+
+### Python EBCM（Jupyter ノートブック）
+
+- **Python 3.x**
+- **Jupyter Notebook / JupyterLab**
+- **NumPy**, **SciPy**, **Matplotlib**
+
+---
+
+## セットアップ
+
+### Java 21 のインストール
+
+#### macOS（Homebrew）
+
+```bash
+brew install --cask temurin@21
+```
+
+#### Linux（SDKMAN）
+
+```bash
+curl -s "https://get.sdkman.io" | bash
+source "$HOME/.sdkman/bin/sdkman-init.sh"
+sdk install java 21-tem
+```
+
+インストール後、バージョンを確認します。
+
+```bash
+java -version
+```
+
+### OpenMP のインストール（macOS）
+
+macOS の Clang は標準で OpenMP を含まないため、`libomp` を別途インストールします。
+
+```bash
+brew install libomp
+```
+
+### プロジェクトのセットアップ
+
+```bash
+git clone <repository-url>
+cd directed-network-simulations
+./gradlew build
+```
+
+---
+
+## 実行方法
+
+### SAR シミュレーション
+
+```bash
+./gradlew :app:runSAR
+```
+
+`sim.SAR` クラスの `SimulationConfig` を編集することで、ネットワークタイプ・頂点数・感染率・閾値などのパラメータを変更できます。
+
+### S1/S2 を持つ SIRQ シミュレーション
+
+```bash
+./gradlew :app:runSIRQ
+```
+
+小規模な ER ランダムネットワークを生成し、結果を `out/sirq/timeseries.csv` に出力します。
+この実装での状態と遷移は次のとおりです。
+
+- `S1`: 通常の感受者
+- `S2`: 監視を行う感受者
+- `I`: 感染者。隣接者へ感染を伝播する
+- `Q`: 隔離者。感染を伝播しない
+- `R`: 回復者
+- S2 本人、または現在 S2 である直接の隣接者を持つ人が感染すると、その感染者は感染成立と同時に Q へ入る
+- 有向ネットワークでの「周り」は、入隣接と出隣接の両方として扱う
+
+パラメータはソースを書き換えずに `--名前=値` で変更できます。
+
+```bash
+./gradlew :app:runSIRQ --args="--nodes=5000 --degree=8 --s2=0.2 --initial=0.01 --lambda=0.4 --mu=0.2 --tmax=50 --seed=42 --output=out/sirq/example.csv"
+```
+
+| 引数 | 意味 | 初期値 |
+|---|---|---:|
+| `nodes` | 人数 | 1000 |
+| `degree` | 平均隣接者数 | 8 |
+| `s2` | S2 の割合 | 0.10 |
+| `initial` | 初期感染者の割合 | 0.01 |
+| `lambda` | 1 本の辺あたりの感染率 | 0.40 |
+| `mu` | I/Q の回復率 | 0.20 |
+| `tmax` | 終了時刻 | 50 |
+| `seed` | 再現用乱数シード | 42 |
+| `output` | CSV 出力先 | `out/sirq/timeseries.csv` |
+
+CSV の列は `time,S1,S2,I,Q,R` です。同じ時刻に隔離などが連続すると、同じ `time` の行が複数出ることがあります。
+
+#### 結果を図示する
+
+初回だけ作図用ライブラリをインストールします。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements-plot.txt
+```
+
+シミュレーション後、次を実行すると `out/sirq/timeseries.png` が作られます。
+
+```bash
+bash scripts/run-sirq-plot.sh
+```
+
+入力CSVと出力画像を指定する場合は次のように実行します。出力を `.pdf` にするとPDFでも保存できます。
+
+```bash
+bash scripts/run-sirq-plot.sh out/sirq/example.csv out/sirq/example.png
+```
+
+図の上段は状態別人数、下段は全人口に対する割合です。感染・隔離イベントの間では人数が変わらないため、折れ線は階段状に表示します。
+
+### グラフ生成
+
+```bash
+./gradlew :app:runGraphGen
+```
+
+グラフを生成し、NetworkX 互換のエッジリスト形式で `out/edgelist/` に出力します。`SimulationConfig` の `loadFromEdgeList = true` と組み合わせて使います。
+
+### C EBCM
+
+```bash
+bash scripts/run-c.sh
+```
+
+内部では以下のようなコマンドを実行しています。
+
+```bash
+clang -fopenmp -std=c11 -Wall -Wextra -Wpedantic -O0 -g c-lang/ebcm/same-in-out.c -o build/same-in-out
+./build/same-in-out
+```
+
+### テスト
+
+```bash
+./gradlew test
+```
+
+---
+
+## プロジェクト構成
+
+```
+app/src/main/java/sim/
+├── App.java                          # デモ・動作確認用エントリポイント
+├── SAR.java                          # SAR シミュレーション（並列バッチ処理）
+├── GraphGen.java                     # グラフ生成・エッジリスト出力
+├── network/
+│   ├── DirectedGraph.java            # 有向グラフ（CSR 形式）
+│   └── topology/
+│       ├── DirectedBA.java           # Barabási-Albert モデル（有向）
+│       ├── DirectedCM.java           # Configuration Model（基本）
+│       ├── DirectedCMOutPow.java     # CM（出次数パワーロー分布）
+│       ├── DirectedCMInPow.java      # CM（入次数パワーロー分布）
+│       ├── PowPow.java               # CM（入出次数ともパワーロー分布）
+│       ├── SameInOut.java            # CM（入次数＝出次数、パワーロー分布）
+│       ├── EgoTwitter.java           # ego-Twitter 実ネットワーク（SNAP）
+│       ├── RevEgoTwitter.java        # ego-Twitter の辺を反転
+│       ├── Gplus.java                # Google+ 実ネットワーク（SNAP）
+│       ├── RevGplus.java             # Google+ の辺を反転
+│       ├── HiggsSocial.java          # Higgs Twitter 実ネットワーク（SNAP）
+│       ├── RevHiggsSocial.java       # Higgs Twitter の辺を反転
+│       └── undirected/
+│           ├── BA.java               # Barabási-Albert モデル（無向）
+│           ├── CM.java               # Configuration Model（無向）
+│           └── ER.java               # Erdős-Rényi モデル
+├── simulation/
+│   ├── SARSimulator.java             # イベント駆動 SAR シミュレータ
+│   ├── SARGillespieSimulator.java    # Gillespie 法 SAR シミュレータ
+│   └── SARResult.java                # シミュレーション結果・CSV 出力
+└── utils/
+    ├── ArrayUtils.java               # 配列ユーティリティ
+    ├── RandomUtils.java              # 確率分布ユーティリティ
+    ├── PathsEx.java                  # パスユーティリティ
+    └── SwitchUtils.java              # ネットワークタイプのディスパッチ
+
+c-lang/ebcm/                          # C 言語 EBCM 数値計算
+├── directed-infty.c                  # 有向ネットワーク（最大次数 ∞）
+├── same-in-out.c                     # 入次数＝出次数（OpenMP 並列）
+└── undirected-infty.c                # 無向ネットワーク（最大次数 ∞）
+
+notebooks/                            # Jupyter ノートブック（Python EBCM）
+├── directed-ebcm.ipynb
+└── utils/
+    ├── directed_ebcm.py
+    ├── ebcm.py
+    ├── calculation.py
+    └── switch.py
+```
+
+---
+
+## DirectedGraph クラスの使い方
+
+`DirectedGraph`（`sim.network.DirectedGraph`）は本プロジェクトの中核となるクラスで、**有向辺と無向辺が混在するグラフ**を CSR（Compressed Sparse Row）形式で効率的に表現します。
+
+### 基本概念
+
+本プロジェクトのグラフでは、各辺が**有向辺（directed）**と**無向辺（nondirected）**のいずれかに分類されます。
+
+- **有向辺** `u → v`: 頂点 `u` から `v` への一方向の辺
+- **無向辺** `u -- v`: 内部的には `u → v` と `v → u` の 2 本の有向辺として格納され、`isUndirected` フラグで無向由来であることが識別されます
+
+この区別は SAR シミュレーションにおいて重要です。有向辺と無向辺で異なる感染率（`lambdaDirected`, `lambdaNondirected`）を設定できます。
+
+### 主要プロパティ
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `name` | `String` | グラフの識別名（例: `"DirectedBA"`, `"DirectedCMOutPow"`） |
+| `n` | `int` | 頂点数 |
+| `m` | `int` | 展開後の有向辺の総数（無向辺は 2 本としてカウント） |
+
+### グラフの生成
+
+`DirectedGraph` はプライベートコンストラクタを持ち、以下の方法で生成します。
+
+#### 1. トポロジモデルから生成する（推奨）
+
+各トポロジモデルの `generate()` メソッドを使います。
+
+```java
+import sim.network.DirectedGraph;
+import sim.network.topology.*;
+import sim.network.topology.undirected.*;
+
+// --- Barabási-Albert モデル（有向）---
+// N=10000, 初期完全グラフ6頂点, 新規ノードあたり5弧, シード42
+DirectedGraph baDirected = DirectedBA.generate("DirectedBA", 10000, 6, 5, 42L);
+
+// --- Barabási-Albert モデル（無向）---
+DirectedGraph baUndirected = BA.generate("BA", 10000, 6, 5, 42L);
+
+// --- Configuration Model（出次数パワーロー分布） ---
+// N=100000, 最小出次数5, 最大出次数316, 平均無向次数0, 指数2.5, シード42
+DirectedGraph cmOutPow = DirectedCMOutPow.generate(
+    "DirectedCMOutPow", 100_000, 5, 316, 0.0, 2.5, 42L
+);
+
+// --- Configuration Model（入次数パワーロー分布） ---
+// 内部的に DirectedCMOutPow で生成後、有向辺を反転する
+DirectedGraph cmInPow = DirectedCMInPow.generate(
+    "DirectedCMInPow", 100_000, 5, 316, 0.0, 2.5, 42L
+);
+
+// --- Configuration Model（基本） ---
+// N=1000, 平均次数10, シード1234567890
+DirectedGraph cmBasic = DirectedCM.generate("DirectedCM", 1000, 10, 1234567890L);
+
+// --- Erdős-Rényi モデル（全辺無向） ---
+// N=10000, 平均次数6.0, シード42
+DirectedGraph erGraph = ER.generateERFromKAve(10000, 6.0, 42L);
+```
+
+#### 2. エッジリストから直接生成する
+
+辺のソース・デスティネーション・無向フラグの配列から生成できます。
+
+```java
+int n = 5; // 頂点数
+int[] srcs =         {0, 1, 2, 3};
+int[] dsts =         {1, 2, 3, 4};
+boolean[] isUndirected = {false, true, false, true};
+// 辺: 0→1 (有向), 1--2 (無向), 2→3 (有向), 3--4 (無向)
+
+DirectedGraph g = DirectedGraph.fromEdgeListWithUndirectedFlag(
+    "myGraph", n, srcs, dsts, isUndirected
+);
+// 内部的には無向辺が展開され、m = 4 + 2 = 6 本の有向辺として格納される
+```
+
+> **注意**: 無向辺 `u -- v` は内部的に `u → v` と `v → u` の 2 本に展開されるため、`m` は元の辺数よりも大きくなります。
+
+### 隣接頂点の走査
+
+CSR 形式のため、特定の頂点の隣接頂点を効率的に列挙できます。
+
+```java
+DirectedGraph g = DirectedBA.generate("DirectedBA", 1000, 5, 3, 42L);
+
+int u = 0; // 頂点 0 について調べる
+
+// --- 出隣接（out-neighbors）の走査 ---
+DirectedGraph.IntRange outRange = g.outNeighborRange(u);
+for (int i = outRange.start; i < outRange.end; i++) {
+    int neighbor = g.getOutNeighbor(i);
+    boolean isUndirected = g.isOutUndirected(i);
+    System.out.println("u -> " + neighbor + (isUndirected ? " (無向)" : " (有向)"));
+}
+
+// --- 入隣接（in-neighbors）の走査 ---
+DirectedGraph.IntRange inRange = g.inNeighborRange(u);
+for (int i = inRange.start; i < inRange.end; i++) {
+    int neighbor = g.getInNeighbor(i);
+    boolean isUndirected = g.isInUndirected(i);
+    System.out.println(neighbor + " -> u" + (isUndirected ? " (無向)" : " (有向)"));
+}
+```
+
+`IntRange` は `[start, end)` の半開区間を表すクラスで、CSR 形式のポインタ配列に対応しています。
+
+### グラフの変換
+
+```java
+// 有向辺の向きを全て逆転（無向辺はそのまま）
+DirectedGraph reversed = g.reverseDirectedEdges();
+
+// 名前を指定して逆転
+DirectedGraph reversedNamed = g.reverseDirectedEdges("myReversedGraph");
+```
+
+`DirectedCMInPow` はこの機能を活用し、`DirectedCMOutPow` で生成したグラフの有向辺を反転することで入次数パワーロー分布を実現しています。
+
+### グラフ情報の表示
+
+```java
+g.printInfo();
+```
+
+以下のような情報が標準出力に表示されます:
+
+```
+=== Graph Info ===
+Name: DirectedCMOutPow
+Vertices (n): 100000
+Directed Arcs (m): 847132
+Undirected Arcs (m): 0
+
+Average in-degree (excluding undirected edges): 8.47132
+Average in-degree (including undirected edges): 8.47132
+Average out-degree (excluding undirected edges): 8.47132
+Average out-degree (including undirected edges): 8.47132
+
+Max in-degree: 28
+Min in-degree: 0
+Max out-degree: 295
+Min out-degree: 5
+
+Largest WCC size (directed-only edges): 99996
+Largest WCC size (including undirected edges): 99996
+```
+
+### 連結性の確認
+
+```java
+// 有向辺のみで最大弱連結成分のサイズを取得
+int wccDirectedOnly = g.checkConnected(false);
+
+// 有向辺＋無向辺で最大弱連結成分のサイズを取得
+int wccAll = g.checkConnected(true);
+```
+
+### エッジリストのエクスポート
+
+Python の NetworkX で読み込める形式でエッジリストをファイルに出力できます。
+
+```java
+import java.nio.file.Paths;
+
+g.writeEdgeList(Paths.get("output/edgelist.txt"));
+```
+
+出力形式（スペース区切り）:
+```
+0 1
+0 3
+1 2
+...
+```
+
+Python での読み込み:
+```python
+import networkx as nx
+G = nx.read_edgelist("output/edgelist.txt", nodetype=int, create_using=nx.DiGraph)
+```
+
+---
+
+## SAR シミュレーション
+
+SAR モデルは、ネットワーク上での情報拡散・感染症伝播をシミュレートする閾値付きモデルです。
+
+### ノードの状態遷移
+
+```
+S (Susceptible) → A (Adopted) → R (Recovered)
+   感受性状態        採用状態        回復状態
+```
+
+- **S → A**: ノードが累計で閾値回数の感染を受けると採用状態に遷移
+- **A → R**: 指数分布に従う時間経過後に回復状態に遷移
+
+### シミュレータの選択
+
+`SARSimulator`（イベント駆動方式）と `SARGillespieSimulator`（Gillespie 法）の 2 種類が用意されています。`SimulationConfig.useGillespie` フラグで切り替えます。両者は統計的に同値なモデルです。
+
+### 基本的な使い方
+
+```java
+import sim.network.DirectedGraph;
+import sim.network.topology.DirectedCMOutPow;
+import sim.simulation.SARSimulator;
+import sim.simulation.SARResult;
+import java.util.Arrays;
+
+// 1. グラフを生成
+DirectedGraph g = DirectedCMOutPow.generate(
+    "DirectedCMOutPow", 100_000, 5, 316, 0.0, 2.5, 42L
+);
+
+// 2. パラメータを設定
+double lambdaDirected = 0.5;     // 有向辺の感染率
+double lambdaNondirected = 0.0;  // 無向辺の感染率
+double mu = 1.0;                 // 回復率
+double tMax = 200.0;             // シミュレーション最大時刻
+int[] thresholdList = new int[g.n];
+Arrays.fill(thresholdList, 4);   // 全ノードの閾値を 4 に設定
+
+// 3. 初期感染者をランダムに選択（全体の 10%）
+int initialCount = (int) (g.n * 0.1);
+int[] initialInfecteds = new int[initialCount];
+for (int i = 0; i < initialCount; i++) {
+    initialInfecteds[i] = i;
+}
+
+// 4. シミュレーション実行
+long seed = 12345L;
+SARResult result = SARSimulator.simulate(
+    g, lambdaDirected, lambdaNondirected, mu, tMax,
+    thresholdList, initialInfecteds, seed
+);
+
+// 5. 結果の確認
+int finalA = result.A.get(result.A.size() - 1);
+int finalR = result.R.get(result.R.size() - 1);
+System.out.println("最終採用数: " + finalA);
+System.out.println("最終回復数: " + finalR);
+```
+
+### 結果の CSV 出力
+
+```java
+import java.nio.file.Paths;
+
+// 時系列データを出力（各イベント発生時の S, A, R, Phi）
+result.writeTimeSeriesCsv(
+    Paths.get("out/timeseries.csv"),
+    0,                   // イテレーション番号
+    0.1,                 // 初期感染率 rho0
+    lambdaDirected,
+    lambdaNondirected,
+    mu,
+    false                // 追記モード
+);
+
+// 最終状態のみ出力
+result.writeFinalStateCsv(
+    Paths.get("out/final.csv"),
+    0, 0.1, lambdaDirected, lambdaNondirected, mu,
+    false
+);
+```
+
+**時系列 CSV カラム**: `itr, rho_0, lambda_d, lambda_u, mu, time, A, R, Phi`
+
+**最終状態 CSV カラム**: `itr, rho_0, lambda_d, lambda_u, mu, time, initial_adopted_time, final_adopted_time, A, R, Phi`
+
+---
+
+## ネットワークトポロジモデル
+
+### Barabási-Albert モデル（`DirectedBA` / `BA`）
+
+優先的選択（preferential attachment）に基づくスケールフリーネットワークを生成します。
+
+- **有向（`DirectedBA`）**: 新規ノードは既存ノードの**入次数**に比例する確率で選択
+- **無向（`BA`）**: 新規ノードは既存ノードの**次数**に比例する確率で選択
+
+```java
+DirectedGraph gDirected   = DirectedBA.generate("DirectedBA", 10000, 6, 5, 42L);
+DirectedGraph gUndirected = BA.generate("BA", 10000, 6, 5, 42L);
+```
+
+### Configuration Model - 出次数パワーロー（`DirectedCMOutPow`）
+
+出次数がパワーロー分布 `P(k) ~ k^{-gamma}` に従い、入次数は総数をランダムに配分、無向次数はポアソン分布に従うグラフを生成します。
+
+```java
+DirectedGraph g = DirectedCMOutPow.generate(
+    "DirectedCMOutPow",
+    100_000,  // 頂点数
+    5,        // 最小出次数 kOutMin
+    316,      // 最大出次数 kOutMax
+    0.0,      // 平均無向次数 kuAve
+    2.5,      // パワーロー指数 gamma
+    42L       // シード
+);
+```
+
+### Configuration Model - 入次数パワーロー（`DirectedCMInPow`）
+
+`DirectedCMOutPow` で生成したグラフの有向辺を反転し、入次数がパワーロー分布に従うグラフを得ます。
+
+```java
+DirectedGraph g = DirectedCMInPow.generate(
+    "DirectedCMInPow", 100_000, 5, 316, 0.0, 2.5, 42L
+);
+```
+
+### Configuration Model - 入出次数ともパワーロー（`PowPow`）
+
+入次数・出次数ともにパワーロー分布に従うグラフを生成します。
+
+```java
+DirectedGraph g = PowPow.generate("PowPow", 100_000, 5, 1000, 2.5, 0, 42L);
+```
+
+### Configuration Model - 入次数＝出次数（`SameInOut`）
+
+全ノードで入次数と出次数が等しく、パワーロー分布に従うグラフを生成します。
+
+```java
+DirectedGraph g = SameInOut.generate("SameInOut", 100_000, 5, 1000, 2.5, 42L);
+```
+
+### Configuration Model - 基本（`DirectedCM`）
+
+平均次数 `kHat` を指定して、有向辺と無向辺が混在するグラフを生成します。入次数は全ノード一律 `kHat`、出次数は `[0, 2*kHat]` の一様分布で総和が `n*kHat` になるよう調整、無向次数は `2*kHat - ko` で決定されます。
+
+```java
+DirectedGraph g = DirectedCM.generate("DirectedCM", 1000, 10, 42L);
+```
+
+### Erdős-Rényi モデル（`ER`）
+
+古典的なランダムグラフモデルです。**全ての辺が無向**として生成されます。
+
+```java
+// 確率指定
+DirectedGraph gFromP = ER.generateERFromP(10000, 0.001, 42L);
+
+// 平均次数指定
+DirectedGraph gFromK = ER.generateERFromKAve(10000, 6.0, 42L);
+```
+
+### 実ネットワーク（ego-Twitter / gplus / higgs-social）
+
+[SNAP（Stanford Network Analysis Project）](https://snap.stanford.edu/data/) からダウンロードしたエッジリストを読み込みます。
+
+| ネットワーク名 | ファイルパス |
+|---|---|
+| ego-Twitter | `app/data/real-network/twitter_combined.txt` |
+| gplus | `app/data/real-network/gplus_combined.txt` |
+| higgs-social | `app/data/real-network/higgs-social_network.edgelist` |
+
+```java
+DirectedGraph twitter = EgoTwitter.loadFromDefaultEdgeList();
+```
+
+`Rev*` クラス（`RevEgoTwitter`, `RevGplus`, `RevHiggsSocial`）は対応するグラフの有向辺を反転します。
+
+---
+
+## 出力ディレクトリ構造
+
+SAR シミュレーションの結果は以下の構造で保存されます:
+
+```
+out/sar/{optionPath}/threshold={T}/{networkType}/N={N}/{networkSpecific}/results_{batch_idx}.csv
+```
+
+例:
+```
+out/sar/in-out/threshold=3/PowPow/N=500000/gamma=2.50/kdMin=5/kdMax=1000/swapNum=0/results_00.csv
+```
