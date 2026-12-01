@@ -29,6 +29,7 @@ __pycache__/
 # Python virtual environment
 venv/
 .venv/
+.venv-mac-studio/
 .cache/
 
 # ============================================================================
@@ -43,6 +44,7 @@ notebooks/fig/
 
 # Simulation results output directory
 out/
+/results/mac-studio/
 
 # Data directory
 data/

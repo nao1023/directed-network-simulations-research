@@ -2,6 +2,10 @@
 
 研究の経緯・モデル定義・実験結果の所在・再開時の前提は、[研究引き継ぎ記録](docs/RESEARCH_CONTEXT.md)を参照してください。
 
+## Mac Studioで指定ERシミュレーションを実行する
+
+T–f相図、ER Fig.2形式の比較、選択Tcでの感染サイズ分布スケーリングは、元Macの `out/` に依存しない実行コードと手順を用意しています。[Mac Studio実行手順](docs/mac-studio/README.md)を参照してください。計算結果は `results/mac-studio/` に保存され、Git管理対象外です。
+
 ## Takaguchi observer-node model
 
 2026-10-29のER・configuration SF、平均次数4/8、初期100人、自己発症を含む3介入モデルと6通りの率比の比較は、[総合比較実験](docs/observer-model/COMPREHENSIVE_COMPARISON_20261029.md)を参照してください。

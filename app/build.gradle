@@ -196,6 +196,15 @@ task runFigure2Replication(type: JavaExec) {
     maxHeapSize = '4g'
 }
 
+tasks.register('runMacStudioER', JavaExec) {
+    group = 'research'
+    description = 'Runs a self-contained Mac Studio ER study (pilot-gated, resumable)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'observermodel.macstudio.MacStudioERJobs'
+    workingDir = rootProject.projectDir
+    maxHeapSize = '3g'
+}
+
 // GraphGen クラスを実行するカスタムタスク
 task runGraphGen(type: JavaExec) {
     group = 'application'
