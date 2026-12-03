@@ -39,10 +39,16 @@ public final class MacStudioERJobs {
     private static final String KERNEL_ORIGIN_SHA = "1169704e6e60034eb6056f289c35a583bd5129b1f23301343f40667ee5bd0216";
     private static final int CHUNK = 1000;
     private static String SOURCE_FINGERPRINT;
+    private static final Path LEGACY_ROOT = Path.of("results/mac-studio");
+    private static final String LEGACY_FINGERPRINT =
+            "e503f41f615c0af3175bbb2898b4055e995989656776adaf7d370c360db9cc3c:"
+            + "256a6f9aee3436a22d0c30d971bbfd9568ff45524f6ce800a3060c62b3f9c74d";
     private static final Map<CompactGraph,String> GRAPH_HASH_CACHE = new WeakHashMap<>();
     private static final Map<boolean[],String> MASK_HASH_CACHE = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
-    private static final int[] TF_F = {0,10,20,30,40,50,60,70,80,90};
-    private static final double[] TF_T = {0,.05,.1,.15,.2,.25,.3,.35,.4,.45,.5,.55,.6,.65,.7,.75,.8,.85,.9,.95,.99};
+    private static final int[] TF_F = java.util.stream.IntStream.rangeClosed(0, 18).map(i -> i * 5).toArray();
+    private static final double[] TF_T = java.util.stream.DoubleStream.concat(
+            java.util.stream.IntStream.rangeClosed(0, 39).mapToDouble(i -> i / 40.0),
+            java.util.stream.DoubleStream.of(.99)).toArray();
     private static final int[] FIG2_F = {10,30};
     private static final Model[] MODELS = {new Model("SIR", 1, Double.NaN),
             new Model("SPIR_A2", .5, 2), new Model("SPIR_A0_5", 2, .5)};
@@ -63,7 +69,7 @@ public final class MacStudioERJobs {
             throw new IllegalArgumentException("--job must be tf, fig2, or scaling");
         if (!List.of("pilot", "production", "all").contains(stage))
             throw new IllegalArgumentException("--stage must be pilot, production, or all");
-        if (workers < 1 || workers > 12) throw new IllegalArgumentException("workers must be 1..12");
+        if (workers < 1 || workers > 14) throw new IllegalArgumentException("workers must be 1..14");
         Path root = output.resolve(job);
         Files.createDirectories(root);
         writeSettings(root, job, workers);
@@ -105,12 +111,12 @@ public final class MacStudioERJobs {
                 int phi=phis[fi];double t=job.equals("scaling")?(phi==10?.315:.46774583):.5;
                 Cell cell=new Cell(job,n,k,99,phi,model,t,64);
                 Sample[] serial=simulate(cell,graph,observerMasks[fi],1,false);
-                Sample[] parallel=simulate(cell,graph,observerMasks[fi],Math.min(workers,8),false);
+                Sample[] parallel=simulate(cell,graph,observerMasks[fi],workers,false);
                 if(!Arrays.equals(serial,parallel))throw new IllegalStateException("worker-count output mismatch, N="+n+", k="+k+", f="+phi+", model="+model.key);
                 Sample[] zero=simulate(new Cell(job,n,k,99,phi,model,0,8),graph,observerMasks[fi],1,false);
                 for(Sample s:zero)if(s.total!=1||s.nonQ<0||s.nonQ>1)throw new IllegalStateException("T=0 invariant failed");
                 evidence.add("N="+n+",k="+k+",f="+phi+",model="+model.key+",graphSHA="+graphSha(graph)+",meanDegree="+graph.meanDegree()
-                        +",giantFraction="+audit.giantFraction+",trials=64,workers=1/"+Math.min(workers,8)+",exactMatch=true");
+                        +",giantFraction="+audit.giantFraction+",trials=64,workers=1/"+workers+",exactMatch=true");
             }
             System.out.println("PILOT PASS job=" + job + " N=" + n + " k="+k+" " + audit);
         }
@@ -171,18 +177,18 @@ public final class MacStudioERJobs {
                     &&points.get(i).largeRuns>0&&(peak==null||points.get(i).delta>peak.delta)) peak=points.get(i);
             if(peak==null) { lines.add(phi+",\""+model.key+"\",,"); continue; }
             List<String> tValues=new ArrayList<>();
-            for(int j=-4;j<=4;j++) { double t=Math.rint((peak.t+j*.01)*1000)/1000.0; if(t>0&&t<.99&&!contains(TF_T,t))tValues.add(String.format(Locale.ROOT,"%.3f",t)); }
+            for(int j=-5;j<=5;j++) { double t=Math.rint((peak.t+j*.005)*1000)/1000.0; if(t>0&&t<.99&&!contains(TF_T,t))tValues.add(String.format(Locale.ROOT,"%.3f",t)); }
             lines.add(phi+",\""+model.key+"\","+peak.t+",\""+String.join(";",tValues)+"\"");
             for(int rep=0;rep<10;rep++) {
                 CompactGraph graph=graph(root,100000,4,rep,"tf");boolean[][] masks=savedMasks(root,100000,4,rep,"tf",TF_F);
-                for(String v:tValues){double t=Double.parseDouble(v);runCell(root,new Cell("tf",100000,4,rep,phi,model,t,10000),graph,masks[phi/10],workers);}
+                for(String v:tValues){double t=Double.parseDouble(v);runCell(root,new Cell("tf",100000,4,rep,phi,model,t,10000),graph,masks[phi/5],workers);}
             }
         }
         atomicWrite(plan, String.join("\n",lines)+"\n");
     }
 
     private static void runFig2(Path root,int workers)throws Exception {
-        int n=100000,runs=1000;
+        int n=100000,runs=100000;
         writePredictions(root,"fig2",n,1,runs);
         for(int k:new int[]{4,8}) {
             CompactGraph graph=graph(root,n,k,0,"fig2");boolean[][] obs=savedMasks(root,n,k,0,"fig2",FIG2_F);
@@ -218,6 +224,7 @@ public final class MacStudioERJobs {
 
     private static void runCell(Path root,Cell cell,CompactGraph graph,boolean[] observers,int workers)throws Exception {
         Path dir=cellDir(root,cell);Files.createDirectories(dir);
+        Path legacy = reusableLegacyCell(cell, graph, observers);
         for(int offset=0;offset<cell.runs;offset+=CHUNK) {
             int count=Math.min(CHUNK,cell.runs-offset);Path chunk=dir.resolve(String.format(Locale.ROOT,"trials_%06d.bin",offset));
             Path sha=Path.of(chunk+".sha256");
@@ -229,6 +236,7 @@ public final class MacStudioERJobs {
                     throw new IOException("checkpoint checksum/source mismatch: "+chunk);
                 continue;
             }
+            if (legacy != null && importLegacyChunk(legacy, chunk, count)) continue;
             Sample[] samples=simulate(new Cell(cell.job,cell.n,cell.degree,cell.rep,cell.phi,cell.model,cell.t,count),graph,observers,workers,true,offset);
             Path tmp=Files.createTempFile(dir,"chunk-",".tmp");
             try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
@@ -240,6 +248,41 @@ public final class MacStudioERJobs {
         summarizeCell(root,cell,graph,observers);
         System.out.printf(Locale.ROOT,"CELL complete %s N=%d k=%d rep=%d f=%.2f model=%s T=%.6f/%d%n",
                 cell.job,cell.n,cell.degree,cell.rep,cell.phi/100.0,cell.model.key,cell.t,cell.runs);
+    }
+
+    private static Path reusableLegacyCell(Cell cell, CompactGraph graph, boolean[] observers) throws Exception {
+        if (!sourceFingerprint().endsWith(LEGACY_FINGERPRINT.substring(64))) return null;
+        Path dir = cellDir(LEGACY_ROOT.resolve(cell.job), cell);
+        Path marker = dir.resolve("CELL_VERIFIED.json");
+        if (!Files.isRegularFile(marker)) return null;
+        String proof = Files.readString(marker);
+        if (!proof.contains("\"source_fingerprint\": \"" + LEGACY_FINGERPRINT + "\"")
+                || !proof.contains("\"graphSHA\": \"" + graphSha(graph) + "\"")) return null;
+        Path summary = dir.resolve("summary.csv");
+        if (!Files.isRegularFile(summary)
+                || !proof.contains("\"summarySHA\": \"" + sha256(summary) + "\"")) return null;
+        List<String> lines = Files.readAllLines(summary);
+        if (lines.size() != 3) return null;
+        String[] row = lines.get(1).split(",");
+        if (row.length != 19 || !maskSha(observers).equals(row[18])
+                || !cell.model.key.equals(row[8]) || !Double.toString(cell.model.publicAlpha).equals(row[9])
+                   && !(Double.isNaN(cell.model.publicAlpha) && row[9].isEmpty())
+                || Double.doubleToLongBits(cell.t) != Double.doubleToLongBits(Double.parseDouble(row[10]))) return null;
+        return dir;
+    }
+
+    private static boolean importLegacyChunk(Path legacy, Path destination, int count) throws Exception {
+        Path source = legacy.resolve(destination.getFileName());
+        Path proofFile = Path.of(source + ".sha256");
+        if (!Files.isRegularFile(source) || !Files.isRegularFile(proofFile) || Files.size(source) != count * 8L) return false;
+        String[] proof = Files.readString(proofFile).split("\\R");
+        if (proof.length < 2 || !LEGACY_FINGERPRINT.equals(proof[1]) || !sha256(source).equals(proof[0])) return false;
+        Path tmp = Files.createTempFile(destination.getParent(), "import-", ".tmp");
+        Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
+        Files.move(tmp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        atomicWrite(Path.of(destination + ".sha256"), proof[0] + "\n" + sourceFingerprint() + "\n");
+        atomicWrite(Path.of(destination + ".origin"), source + "\n" + LEGACY_FINGERPRINT + "\n");
+        return true;
     }
 
     private static Sample[] simulate(Cell c,CompactGraph graph,boolean[] observers,int workers,boolean progress)throws Exception {
@@ -391,11 +434,11 @@ public final class MacStudioERJobs {
         }
         String kernelSha=sha256(Path.of("app/src/main/java/observermodel/comparison/MultigraphSimulator.java"));
         String driverSha=sha256(Path.of("app/src/main/java/observermodel/macstudio/MacStudioERJobs.java"));
-        String model="QUARANTINE observer-triggered full permanent quarantine; SPIR P→I and I→R clocks continue; initial seed uniformly non-observer; exact CTMC event simulation";
-        String details=switch(job){case "tf"->"N=100000; ER mean degree 4; 10 independent graphs; f=0.00..0.90 step 0.10; 21 coarse T values 0..0.95 step .05 plus .99; 10000 trials per graph/cell; SIR and SPIR public alpha 2 and 0.5; R>sqrt(N) operational large-event criterion; peak refinement +/-0.04 in .01 increments";
-            case "fig2"->"N=100000; ER mean degree 4 and 8; f=.10,.30; SIR and SPIR public alpha 2 and .5; SIR T grid 0..0.99 by .01; SPIR same plus 18 measured points around each previously selected visual center; 1000 trials per parameter point; report nonQ and total ever-infected definitions";
+        String model="QUARANTINE observer-triggered full permanent quarantine; SPIR P→I and I→R clocks continue; alpha is mean P duration divided by mean I duration; SPIR alpha 2 uses mu_P=.5 and mu_I=1, alpha .5 uses mu_P=2 and mu_I=1; initial seed uniformly non-observer; exact CTMC event simulation";
+        String details=switch(job){case "tf"->"N=100000; ER mean degree 4; 10 independent graphs; f=0.00..0.90 step 0.05; T=0..0.975 step .025 plus .99; 10000 trials per graph/cell; SIR and SPIR public alpha 2 and 0.5; R>sqrt(N) operational large-event criterion; peak refinement +/-0.025 in .005 increments";
+            case "fig2"->"N=100000; ER mean degree 4 and 8; f=.10,.30; SIR and SPIR public alpha 2 and .5; SIR T grid 0..0.99 by .01; SPIR same plus 18 measured points around each previously selected visual center; 100000 trials per parameter point; report nonQ and total ever-infected definitions";
             default->"ER mean degree 4; SPIR public alpha 2 (onset rate .5, recovery rate 1); f=.10 Tc=.315 and f=.30 Tc=.46774583; N=10000,20000,40000,80000; 100 graph replicates per size; 10000 trials per graph and condition; 1,000,000 trials per (N,f); ordinary unconditional R_total histogram";};
-        String json="{\n  \"job\": \""+job+"\",\n  \"status\": \"configured, awaiting Mac Studio pilot\",\n  \"source_fingerprint\": \""+sourceFingerprint()+"\",\n  \"driver_source_sha256\": \""+driverSha+"\",\n  \"model_and_event_rules\": \""+model+"\",\n  \"study\": \""+details+"\",\n  \"master_seed\": "+MASTER+",\n  \"seed_policy\": \"SeedDerivation.EPIDEMIC(master,job,N,k,rep,model,f,T_bits,global_run_index); separate NETWORK and OBSERVER domains\",\n  \"worker_cap\": "+workers+",\n  \"checkpoint_unit\": "+CHUNK+",\n  \"kernel_origin_sha256\": \""+KERNEL_ORIGIN_SHA+"\",\n  \"kernel_source_sha256\": \""+kernelSha+"\",\n  \"output_root\": \"results/mac-studio/"+job+"\",\n  \"uses_external_out_directory\": false\n}\n";
+        String json="{\n  \"job\": \""+job+"\",\n  \"status\": \"configured, awaiting Mac Studio pilot\",\n  \"source_fingerprint\": \""+sourceFingerprint()+"\",\n  \"driver_source_sha256\": \""+driverSha+"\",\n  \"model_and_event_rules\": \""+model+"\",\n  \"study\": \""+details+"\",\n  \"master_seed\": "+MASTER+",\n  \"seed_policy\": \"SeedDerivation.EPIDEMIC(master,job,N,k,rep,model,f,T_bits,global_run_index); separate NETWORK and OBSERVER domains\",\n  \"worker_cap\": "+workers+",\n  \"checkpoint_unit\": "+CHUNK+",\n  \"kernel_origin_sha256\": \""+KERNEL_ORIGIN_SHA+"\",\n  \"kernel_source_sha256\": \""+kernelSha+"\",\n  \"output_root\": \"results/mac-studio-er-v2/"+job+"\",\n  \"uses_external_out_directory\": false\n}\n";
         atomicWrite(p,json);
     }
     private static void writePredictions(Path root,String job,int n,int graphs,int runs)throws Exception {
@@ -414,7 +457,7 @@ public final class MacStudioERJobs {
     private static void aggregate(Path root,String job)throws Exception {
         List<Path> markers;try(var walk=Files.walk(root.resolve("raw"))){markers=walk.filter(p->p.getFileName().toString().equals("CELL_VERIFIED.json")).sorted().toList();}
         StringBuilder all=new StringBuilder("definition,job,N,degree,meanDegree,rep,phi,model,publicAlpha,T,lambda,runs,largeRuns,pLarge,Rlarge,meanR,Delta_R,graphSHA,observerSHA\n");
-        int minimum=job.equals("fig2")?1344:job.equals("scaling")?800:6300;
+        int minimum=job.equals("fig2")?1344:job.equals("scaling")?800:23370;
         if(markers.size()<minimum)throw new IOException("incomplete study: verified cells="+markers.size()+", expected at least="+minimum);
         long memberships=0;
         for(Path p:markers){Path csv=p.getParent().resolve("summary.csv");String text=Files.readString(csv);String[] lines=text.split("\n");if(lines.length<3)throw new IOException("incomplete cell summary: "+csv);String marker=Files.readString(p);String expected=marker.replaceAll("(?s).*\\\"summarySHA\\\"\\s*:\\s*\\\"([0-9a-f]{64})\\\".*","$1");if(!marker.contains("\"source_fingerprint\": \""+sourceFingerprint()+"\"")||!sha256(csv).equals(expected))throw new IOException("summary SHA/source mismatch: "+csv);memberships+=Long.parseLong(lines[1].split(",")[11]);all.append(lines[1]).append('\n').append(lines[2]).append('\n');}

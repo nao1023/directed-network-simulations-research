@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import struct
 from collections import defaultdict
 from pathlib import Path
@@ -16,7 +17,7 @@ import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "results/mac-studio"
+OUT = Path(os.environ.get("MAC_STUDIO_ER_OUTPUT", ROOT / "results/mac-studio-er-v2"))
 COLORS = {"SIR": "#222222", "SPIR_A2": "#1769aa", "SPIR_A0_5": "#d1495b"}
 LABELS = {"SIR": "SIR", "SPIR_A2": "SPIR (public α=2)", "SPIR_A0_5": "SPIR (public α=1/2)"}
 
@@ -64,8 +65,8 @@ def pooled_metrics(records):
 
 def render_tf():
     root = OUT / "tf"
-    verified(root / "raw", expected_min=6300)
-    if json.loads((root / "RUN_STATUS.json").read_text())["verified_trial_memberships"] < 63_000_000:
+    verified(root / "raw", expected_min=23370)
+    if json.loads((root / "RUN_STATUS.json").read_text())["verified_trial_memberships"] < 233_700_000:
         raise RuntimeError("T-f production trial count is incomplete")
     grouped = defaultdict(list)
     for row in rows(root / "summary.csv"):
@@ -74,33 +75,33 @@ def render_tf():
         key = (row["model"], int(round(float(row["phi"]) * 100)), float(row["T"]))
         grouped[key].append(row)
     keys = sorted(grouped)
-    t_values = sorted({k[2] for k in keys})
+    t_values = [i / 40 for i in range(40)] + [.99]
     f_values = sorted({k[1] for k in keys})
     model = "SPIR_A2"
     z = np.full((len(f_values), len(t_values)), np.nan)
-    graph_peaks = defaultdict(dict)
+    pooled_peaks = defaultdict(list)
     for key, records in grouped.items():
         values = pooled_metrics(records)
         name, phi, t = key
-        if name == model:
+        if len(records) != 10 or len({int(r["rep"]) for r in records}) != 10 or any(int(r["runs"]) != 10000 for r in records):
+            raise RuntimeError(f"incomplete T-f point: {key}")
+        if name == model and t in t_values:
             z[f_values.index(phi), t_values.index(t)] = values["Rlarge"]
-        for record in records:
-            graph_peaks[(name, phi)].setdefault(int(record["rep"]), []).append((t, float(record["Delta_R"])))
+        pooled_peaks[(name, phi)].append((t, values["Delta_R"]))
     fig, axes = plt.subplots(2, 1, figsize=(10, 10), constrained_layout=True)
     mesh = axes[0].pcolormesh(t_values, [x / 100 for x in f_values], z, shading="nearest", cmap="viridis")
     axes[0].set(title="ER, N=100,000: large-outbreak size (SPIR public α=2)", xlabel="Transmissibility T", ylabel="Observer fraction f")
     fig.colorbar(mesh, ax=axes[0], label=r"$r_L=E[R/N\mid R>\sqrt{N}]$")
     for name in COLORS:
-        xs, ys, errors = [], [], []
+        xs, ys = [], []
         for phi in f_values:
-            per_graph = []
-            for measurements in graph_peaks.get((name, phi), {}).values():
-                measurements = [(t, d) for t, d in measurements if math.isfinite(d)]
-                if measurements: per_graph.append(max(measurements, key=lambda q: q[1])[0])
-            if per_graph:
-                xs.append(phi / 100); ys.append(float(np.mean(per_graph)))
-                errors.append(float(np.std(per_graph, ddof=1) / math.sqrt(len(per_graph))) if len(per_graph) > 1 else 0)
-        axes[1].errorbar(xs, ys, yerr=errors, marker="o", capsize=2, color=COLORS[name], label=LABELS[name])
+            measurements = sorted((t,d) for t,d in pooled_peaks[(name,phi)] if math.isfinite(d))
+            peak = max(range(len(measurements)), key=lambda i: measurements[i][1]) if measurements else -1
+            xs.append(phi / 100)
+            ys.append(measurements[peak][0] if 0 < peak < len(measurements)-1 else float("nan"))
+        axes[0].plot(ys, xs, color=COLORS[name], label=LABELS[name])
+        axes[1].plot(xs, ys, marker=".", color=COLORS[name], label=LABELS[name])
+    axes[0].legend(loc="upper left")
     theory_f = np.linspace(0, .268, 100)
     theory_t = np.exp(4 * theory_f) / (4 * (1 - theory_f))
     axes[1].plot(theory_f, theory_t, color=COLORS["SIR"], ls="--", alpha=.6, label="SIR analytical reference")
@@ -115,37 +116,36 @@ def render_tf():
 def render_fig2():
     root = OUT / "fig2"
     verified(root / "raw", expected=1344)
-    if json.loads((root / "RUN_STATUS.json").read_text())["verified_trial_memberships"] != 1_344_000:
+    if json.loads((root / "RUN_STATUS.json").read_text())["verified_trial_memberships"] != 134_400_000:
         raise RuntimeError("Fig.2 production trial count is incomplete")
     data = list(rows(root / "summary.csv"))
     pages = []
-    for definition in ("nonQ", "total"):
+    metrics = [("Rlarge", r"$R_L/N$"), ("pLarge", r"$P_L$"),
+               ("meanR", r"$R_{av}/N$"), ("Delta_R", r"$\Delta_R$")]
+    for definition in ("total", "nonQ"):
         for k in (4, 8):
-            for phi in (10, 30):
-                selected = [r for r in data if r["definition"] == definition and int(r["degree"]) == k]
-                # f values are serialized as 0.100 and 0.300.
-                selected = [r for r in selected if abs(float(r["phi"]) - phi / 100) < 1e-8]
-                if not selected:
-                    continue
-                fig, axes = plt.subplots(2, 2, figsize=(11, 8), constrained_layout=True)
-                metrics = [("Rlarge", r"$R_L/N$"), ("pLarge", r"$P_L$"), ("meanR", r"$R_{av}/N$"), ("Delta_R", r"$\Delta_R$")]
-                for ax, (metric, ylabel) in zip(axes.flat, metrics):
+            fig, axes = plt.subplots(2, 4, figsize=(14, 7), constrained_layout=True)
+            for i, phi in enumerate((10, 30)):
+                for j, (metric, ylabel) in enumerate(metrics):
+                    ax = axes[i,j]
                     for name in COLORS:
-                        series = sorted((float(r["T"]), float(r[metric]) / (int(r["N"]) if metric == "meanR" else 1))
-                                        for r in selected if r["model"] == name and r[metric] not in ("", "nan"))
-                        if series:
-                            ax.plot([x for x, _ in series], [y for _, y in series], marker=".", ms=2,
-                                    lw=.8, color=COLORS[name], label=LABELS[name])
-                    ax.set(xlabel="T", ylabel=ylabel); ax.grid(alpha=.2)
-                axes[0, 0].set_title(f"ER mean degree {k}, f={phi/100:.1f}, {definition}")
-                axes[0, 0].legend(fontsize=8)
-                pages.append(fig)
-    if len(pages) != 8:
-        raise RuntimeError(f"Fig.2 PDF requires 8 data pages; got {len(pages)}")
+                        series = sorted((float(r["T"]), (float(r[metric]) if r[metric] else float("nan")) / (int(r["N"]) if metric == "meanR" else 1))
+                            for r in data if r["definition"] == definition and int(r["degree"]) == k
+                            and abs(float(r["phi"]) - phi/100) < 1e-8 and r["model"] == name)
+                        expected = 100 if name == "SIR" else 118
+                        if len(series) != expected or len({t for t,_ in series}) != expected:
+                            raise RuntimeError(f"incomplete Fig. 2 series: {definition}, k={k}, f={phi}, {name}")
+                        ax.plot(*zip(*series), color=COLORS[name], label=LABELS[name],
+                                linestyle="--" if name == "SIR" else "-", linewidth=1.2)
+                    ax.set(xlabel="T", ylabel=ylabel, title=f"({chr(97+i*4+j)})  f={phi/100:.1f}")
+                    ax.grid(alpha=.18)
+            axes[0,0].legend(fontsize=8)
+            fig.suptitle(f"ER Fig. 2 · N=100,000 · mean degree {k} · {definition} · 100,000 trials per point")
+            pages.append(fig)
     target = root / "ER_Fig2_N100000_mac_studio.pdf"
     with PdfPages(target) as pdf:
         fig = plt.figure(figsize=(11, 8.5)); fig.text(.08, .88, "ER Fig.2-style comparison, N=100,000", fontsize=20, weight="bold")
-        fig.text(.08, .76, "Eight parameter panels show four observables for both infection-size definitions.\n"
+        fig.text(.08, .76, "Each page follows the eight-panel Fig. 2 layout. Each measured point uses 100,000 trials.\n"
                  "ER mean degree 4/8; observer fraction f=0.1/0.3; SIR and SPIR public duration ratios α=2, 1/2.\n"
                  "Large outbreaks use the operational threshold R>√N. Curves join measured points only.", fontsize=13)
         pdf.savefig(fig); plt.close(fig)
