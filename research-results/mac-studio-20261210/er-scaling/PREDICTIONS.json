@@ -1,0 +1,10 @@
+{
+  "saved_before_production": true,
+  "source_fingerprint": "1e8feef9c09e61147783a681633db2e61252903de1e704e4d1e3207e0c82cd3e:256a6f9aee3436a22d0c30d971bbfd9568ff45524f6ce800a3060c62b3f9c74d",
+  "job": "scaling",
+  "exact_invariants": ["R_total = initial infections + transmission count", "0 <= R_nonQ <= R_total <= N", "T=0 leaves exactly the initial seed infected", "every graph has no loops or parallel edges", "observer masks have exact counts and are nested", "all trial indices have deterministic seeds and verified checkpoints"],
+  "empirical_hypotheses": ["The measured finite-size threshold locations may differ across models and observer fractions", "No threshold or scaling collapse is forced when measurements do not support it"],
+  "N": 0,
+  "graph_replicates": 100,
+  "trials_per_graph_cell": 10000
+}

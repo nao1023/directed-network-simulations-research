@@ -1,0 +1,16 @@
+{
+  "job": "scaling",
+  "status": "configured, awaiting Mac Studio pilot",
+  "source_fingerprint": "1e8feef9c09e61147783a681633db2e61252903de1e704e4d1e3207e0c82cd3e:256a6f9aee3436a22d0c30d971bbfd9568ff45524f6ce800a3060c62b3f9c74d",
+  "driver_source_sha256": "1e8feef9c09e61147783a681633db2e61252903de1e704e4d1e3207e0c82cd3e",
+  "model_and_event_rules": "QUARANTINE observer-triggered full permanent quarantine; SPIR P→I and I→R clocks continue; alpha is mean P duration divided by mean I duration; SPIR alpha 2 uses mu_P=.5 and mu_I=1, alpha .5 uses mu_P=2 and mu_I=1; initial seed uniformly non-observer; exact CTMC event simulation",
+  "study": "ER mean degree 4; SPIR public alpha 2 (onset rate .5, recovery rate 1); f=.10 Tc=.315 and f=.30 Tc=.46774583; N=10000,20000,40000,80000; 100 graph replicates per size; 10000 trials per graph and condition; 1,000,000 trials per (N,f); ordinary unconditional R_total histogram",
+  "master_seed": 202612010941,
+  "seed_policy": "SeedDerivation.EPIDEMIC(master,job,N,k,rep,model,f,T_bits,global_run_index); separate NETWORK and OBSERVER domains",
+  "worker_cap": 14,
+  "checkpoint_unit": 1000,
+  "kernel_origin_sha256": "1169704e6e60034eb6056f289c35a583bd5129b1f23301343f40667ee5bd0216",
+  "kernel_source_sha256": "256a6f9aee3436a22d0c30d971bbfd9568ff45524f6ce800a3060c62b3f9c74d",
+  "output_root": "results/mac-studio-er-v2/scaling",
+  "uses_external_out_directory": false
+}

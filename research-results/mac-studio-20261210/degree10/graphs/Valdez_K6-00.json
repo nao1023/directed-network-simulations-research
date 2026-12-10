@@ -1,0 +1,22 @@
+{
+  "mean_degree": 10.0,
+  "degrees": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    100020
+  ],
+  "mean_clustering": 0.4444604412450845,
+  "giant": 100020,
+  "sha256": "fb59dcacf747634dd56475679d09402e2a369a93f568bf56dbb94964d04ff3ba",
+  "seed": 56165300,
+  "cliques": 33340,
+  "memberships_per_vertex": 2
+}

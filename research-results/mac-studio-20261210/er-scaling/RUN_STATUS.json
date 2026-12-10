@@ -1,0 +1,8 @@
+{
+  "job": "scaling",
+  "source_fingerprint": "1e8feef9c09e61147783a681633db2e61252903de1e704e4d1e3207e0c82cd3e:256a6f9aee3436a22d0c30d971bbfd9568ff45524f6ce800a3060c62b3f9c74d",
+  "verified_cells": 800,
+  "verified_trial_memberships": 8000000,
+  "last_aggregate": "2026-12-05T09:48:57.957432Z",
+  "data_root": "raw/"
+}
