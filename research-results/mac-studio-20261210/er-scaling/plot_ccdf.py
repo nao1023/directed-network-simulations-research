@@ -26,8 +26,8 @@ def render(target):
                 s = np.arange(1, n + 1)
                 p = np.cumsum(counts[:0:-1])[::-1] / counts.sum()
                 measured = p > 0
-                axes[0].step(s[measured], p[measured], where="pre", label=f"N={n:,}")
-                axes[1].plot((s/n**(2/3))[measured], (np.sqrt(s)*p)[measured], label=f"N={n:,}")
+                axes[0].scatter(s[measured], p[measured], s=5, label=f"N={n:,}")
+                axes[1].scatter((s/n**(2/3))[measured], (np.sqrt(s)*p)[measured], s=5, label=f"N={n:,}")
             axes[0].set(xlabel="Infection size s", ylabel=r"$Pr(Rgeq s)$", title="Complementary cumulative distribution")
             axes[1].set(xlabel=r"$s/N^{2/3}$", ylabel=r"$s^{1/2}Pr(Rgeq s)$", title="Finite-size scaling")
             for ax in axes:
