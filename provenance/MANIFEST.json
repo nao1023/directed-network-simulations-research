@@ -1,0 +1,30 @@
+{
+  "mode": "full",
+  "simulation_fingerprint": {
+    "build.py": "86c63ff1f6046120dd8355c3820a391813bf58919ae74894226f9c3f0f209982",
+    "driver.java.inc": "98202adf51b074c83b2bdedfef5fec25a3f79e0b8545c1288d726836fc3441a2",
+    "workflow.py": "0c4f0b7a6b075155e198a84832871c53cbdd86f1dea5d5c41df77aec60afefe4"
+  },
+  "reference": "90ef590b14061966c0ba8cadfc220d5bb8451e61b858a7b6058feceba62edf61",
+  "master": 202612170309,
+  "figures": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "full_runs": 100000,
+  "fig4_scaling_runs": 1000000,
+  "measures": "R>sqrt(N), p_L=large/trials, r_L=mean(R/N|large)",
+  "model": "independent Bernoulli observers, terminal Q, simultaneous observer detections",
+  "predictions": [
+    "T=0: all R=1",
+    "F(k) in [0,1]",
+    "D(k)>=0",
+    "Distance 2 is expected to suppress large outbreaks; conditional size need not be monotonic",
+    "a=1/2 crossings and data collapse are empirical checks, not guaranteed"
+  ]
+}
